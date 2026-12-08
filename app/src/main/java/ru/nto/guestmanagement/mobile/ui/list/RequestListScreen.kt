@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -74,6 +75,8 @@ import ru.nto.guestmanagement.mobile.data.formatInterval
 import ru.nto.guestmanagement.mobile.di.AppContainer
 import ru.nto.guestmanagement.mobile.ui.TestIds
 import ru.nto.guestmanagement.mobile.ui.common.StatusLabel
+import ru.nto.guestmanagement.mobile.ui.common.containerViewModel
+import ru.nto.guestmanagement.mobile.ui.refresh.ResumeEffect
 
 /**
  * Список заявок. Реализовать: фильтры, сортировку (как отдаёт API), пустое состояние, ошибки и «Нет связи»,
@@ -88,14 +91,24 @@ fun RequestListScreen(
     onLogout: () -> Unit,
     onSessionExpired: () -> Unit,
 ) {
-    // Подключение состояния, обновления, фильтрации и завершения сессии выполняет android logic.
+    val viewModel = containerViewModel { RequestListViewModel(container) }
+    val state = viewModel.state
+
+    ResumeEffect(viewModel::refresh)
+    LaunchedEffect(state.exit) {
+        when (state.exit) {
+            ListExit.LOGOUT -> onLogout()
+            ListExit.SESSION_EXPIRED -> onSessionExpired()
+            null -> Unit
+        }
+    }
     RequestListContent(
-        state = RequestListUiState(),
+        state = RequestListUiState(state.status, state.requests, state.loading, state.failed),
         onOpenDetails = onOpenDetails,
         onAddRequest = onAddRequest,
-        onSelectStatus = null,
-        onRefresh = null,
-        onLogout = null,
+        onSelectStatus = viewModel::selectStatus,
+        onRefresh = viewModel::refresh,
+        onLogout = viewModel::logout,
     )
 }
 
