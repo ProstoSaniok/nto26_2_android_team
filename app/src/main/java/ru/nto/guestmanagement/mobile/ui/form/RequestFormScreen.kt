@@ -14,22 +14,26 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -41,6 +45,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import ru.nto.guestmanagement.mobile.R
 import ru.nto.guestmanagement.mobile.di.AppContainer
 import ru.nto.guestmanagement.mobile.ui.TestIds
@@ -49,6 +54,12 @@ import ru.nto.guestmanagement.mobile.ui.common.containerViewModel
 private val FormBackground = Color(0xFFF2F7E5)
 private val FormLime = Color(0xFFB8E548)
 private val FormGraphite = Color(0xFF30343F)
+
+internal data class RequestFormSubmissionUiState(
+    val isSubmitting: Boolean = false,
+    val fieldErrors: Map<RequestFormField, String> = emptyMap(),
+    @get:StringRes val commonError: Int? = null,
+)
 
 private data class FormFieldSpec(
     val field: RequestFormField,
@@ -109,6 +120,7 @@ internal fun RequestFormContent(
     onBack: () -> Unit,
     onFieldChange: (RequestFormField, String) -> Unit,
     onSubmit: () -> Unit,
+    submission: RequestFormSubmissionUiState = RequestFormSubmissionUiState(),
 ) {
     val screenPadding = dimensionResource(R.dimen.spacing_lg)
     val spacing = dimensionResource(R.dimen.spacing_sm)
@@ -146,7 +158,8 @@ internal fun RequestFormContent(
                 RequestFormTextField(
                     spec = spec,
                     value = state.values[spec.field].orEmpty(),
-                    error = state.errors[spec.field]?.let { stringResource(it) },
+                    error = submission.fieldErrors[spec.field]
+                        ?: state.errors[spec.field]?.let { stringResource(it) },
                     onValueChange = { onFieldChange(spec.field, it) },
                 )
             }
@@ -158,16 +171,37 @@ internal fun RequestFormContent(
                 .padding(horizontal = screenPadding, vertical = spacing),
             verticalArrangement = Arrangement.spacedBy(spacing),
         ) {
-            Button(
-                onClick = onSubmit,
-                modifier = Modifier.fillMaxWidth().testTag(TestIds.FORM_SUBMIT),
-                shape = RectangleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = FormLime,
-                    contentColor = FormGraphite,
-                ),
+            submission.commonError?.let {
+                FormError(text = stringResource(it), tag = TestIds.FORM_ERROR_COMMON)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.form_submit))
+                Button(
+                    onClick = onSubmit,
+                    enabled = !submission.isSubmitting,
+                    modifier = Modifier.weight(1f).testTag(TestIds.FORM_SUBMIT),
+                    shape = RectangleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FormLime,
+                        contentColor = FormGraphite,
+                        disabledContainerColor = FormGraphite.copy(alpha = 0.10f),
+                        disabledContentColor = FormGraphite.copy(alpha = 0.68f),
+                    ),
+                ) {
+                    Text(stringResource(R.string.form_submit))
+                }
+
+                if (submission.isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp).testTag(TestIds.FORM_LOADING),
+                        color = FormGraphite,
+                        strokeWidth = 2.dp,
+                    )
+                }
             }
         }
     }
