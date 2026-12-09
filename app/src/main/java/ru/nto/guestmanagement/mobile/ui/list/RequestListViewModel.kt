@@ -31,6 +31,7 @@ internal class RequestListViewModel(container: AppContainer) : ViewModel() {
     private val api = RequestsApi(container.httpClient)
     private val session = container.session
     private var refreshGate = RefreshGate()
+    private var resumeRefreshPending = false
 
     var state by mutableStateOf(RequestListState())
         private set
@@ -53,20 +54,36 @@ internal class RequestListViewModel(container: AppContainer) : ViewModel() {
         gate.launch(viewModelScope) {
             state = state.copy(loading = true)
             try {
-                val code = session.current()
-                val result = if (code == null) ApiResult.Unauthorized else api.list(code, status)
-                coroutineContext.ensureActive()
-                when (result) {
-                    is ApiResult.Success -> state = state.copy(requests = result.value, failed = false)
-                    ApiResult.Unauthorized -> endSession(ListExit.SESSION_EXPIRED)
-                    else -> state = state.copy(failed = true)
-                }
-            } catch (_: IOException) {
-                coroutineContext.ensureActive()
-                state = state.copy(failed = true)
+                do {
+                    resumeRefreshPending = false
+                    loadRequests(status)
+                } while (resumeRefreshPending && gate === refreshGate && !state.endingSession)
             } finally {
                 if (gate === refreshGate) state = state.copy(loading = false)
             }
+        }
+    }
+
+    fun refreshOnResume() {
+        if (state.endingSession) return
+
+        resumeRefreshPending = true
+        refresh()
+    }
+
+    private suspend fun loadRequests(status: RequestStatus?) {
+        try {
+            val code = session.current()
+            val result = if (code == null) ApiResult.Unauthorized else api.list(code, status)
+            coroutineContext.ensureActive()
+            when (result) {
+                is ApiResult.Success -> state = state.copy(requests = result.value, failed = false)
+                ApiResult.Unauthorized -> endSession(ListExit.SESSION_EXPIRED)
+                else -> state = state.copy(failed = true)
+            }
+        } catch (_: IOException) {
+            coroutineContext.ensureActive()
+            state = state.copy(failed = true)
         }
     }
 

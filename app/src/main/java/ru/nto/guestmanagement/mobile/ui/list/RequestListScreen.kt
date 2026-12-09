@@ -94,7 +94,7 @@ fun RequestListScreen(
     val viewModel = containerViewModel { RequestListViewModel(container) }
     val state = viewModel.state
 
-    ResumeEffect(viewModel::refresh)
+    ResumeEffect(viewModel::refreshOnResume)
     LaunchedEffect(state.exit) {
         when (state.exit) {
             ListExit.LOGOUT -> onLogout()
