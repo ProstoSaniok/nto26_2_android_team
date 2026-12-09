@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -111,7 +112,21 @@ fun RequestFormScreen(
     onSessionExpired: () -> Unit,
 ) {
     val viewModel = containerViewModel { RequestFormViewModel(container.timeProvider) }
-    RequestFormContent(viewModel.state, onBack, viewModel::edit, viewModel::submit)
+    val exit = viewModel.exit
+    LaunchedEffect(exit) {
+        when (exit) {
+            RequestFormExit.CREATED -> onCreated()
+            RequestFormExit.SESSION_EXPIRED -> onSessionExpired()
+            null -> Unit
+        }
+    }
+    RequestFormContent(
+        state = viewModel.state,
+        onBack = onBack,
+        onFieldChange = viewModel::edit,
+        onSubmit = { viewModel.submit(container) },
+        submission = viewModel.submission,
+    )
 }
 
 @Composable
@@ -120,7 +135,7 @@ internal fun RequestFormContent(
     onBack: () -> Unit,
     onFieldChange: (RequestFormField, String) -> Unit,
     onSubmit: () -> Unit,
-    submission: RequestFormSubmissionUiState = RequestFormSubmissionUiState(),
+    submission: RequestFormSubmissionUiState,
 ) {
     val screenPadding = dimensionResource(R.dimen.spacing_lg)
     val spacing = dimensionResource(R.dimen.spacing_sm)
