@@ -155,6 +155,7 @@ internal class RequestFormViewModel(private val timeProvider: TimeProvider) : Vi
 
     private fun validate(values: Map<RequestFormField, String>): FormValidation {
         fun value(field: RequestFormField) = values.normalized(field)
+        fun codePointLength(field: RequestFormField) = value(field).let { it.codePointCount(0, it.length) }
 
         val date = parseField { LocalDate.parse(value(RequestFormField.DATE), dateFormat) }
         val timeFrom = parseField { LocalTime.parse(value(RequestFormField.TIME_FROM), timeFormat) }
@@ -163,16 +164,16 @@ internal class RequestFormViewModel(private val timeProvider: TimeProvider) : Vi
         val validTo = timeTo?.let { date?.atTime(it) }
 
         val errors = buildMap {
-            if (value(RequestFormField.FULL_NAME).length !in 5..150) {
+            if (codePointLength(RequestFormField.FULL_NAME) !in 5..150) {
                 put(RequestFormField.FULL_NAME, R.string.form_error_full_name)
             }
             if (!phonePattern.matches(value(RequestFormField.PHONE))) {
                 put(RequestFormField.PHONE, R.string.form_error_phone)
             }
-            if (value(RequestFormField.ORGANIZATION).length > 150) {
+            if (codePointLength(RequestFormField.ORGANIZATION) > 150) {
                 put(RequestFormField.ORGANIZATION, R.string.form_error_organization)
             }
-            if (value(RequestFormField.PURPOSE).length !in 5..200) {
+            if (codePointLength(RequestFormField.PURPOSE) !in 5..200) {
                 put(RequestFormField.PURPOSE, R.string.form_error_purpose)
             }
             if (date == null) {
