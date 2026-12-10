@@ -17,20 +17,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -41,13 +38,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import ru.nto.guestmanagement.mobile.R
 import ru.nto.guestmanagement.mobile.di.AppContainer
 import ru.nto.guestmanagement.mobile.ui.TestIds
 import ru.nto.guestmanagement.mobile.ui.common.containerViewModel
 
-private val LoginBackground = Color(0xFFF2F7E5)
+private val LoginBackground = Color(0xFFEDF0E6)
 private val LoginLime = Color(0xFFB8E548)
 private val LoginGraphite = Color(0xFF30343F)
 
@@ -62,6 +58,11 @@ fun LoginScreen(container: AppContainer, sessionExpired: Boolean, onLoggedIn: ()
     }
     if (state.status == LoginStatus.RESTORING_SESSION) return
 
+    LoginContent(viewModel, state, sessionExpired)
+}
+
+@Composable
+private fun LoginContent(viewModel: LoginViewModel, state: LoginUiState, sessionExpired: Boolean) = JetBrainsMonoTheme {
     val submitting = state.status == LoginStatus.SUBMITTING
     Column(
         modifier = Modifier
@@ -136,14 +137,7 @@ fun LoginScreen(container: AppContainer, sessionExpired: Boolean, onLoggedIn: ()
         }
 
         if (submitting) {
-            CircularProgressIndicator(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .size(24.dp)
-                    .testTag(TestIds.AUTH_LOADING),
-                color = LoginGraphite,
-                strokeWidth = 2.dp,
-            )
+            LoadingStrip(Modifier.testTag(TestIds.AUTH_LOADING))
         }
     }
 }
