@@ -94,7 +94,7 @@ private val formFields = listOf(
     ),
     FormFieldSpec(
         RequestFormField.PHONE, R.string.form_phone, TestIds.FORM_PHONE, TestIds.FORM_ERROR_PHONE,
-        keyboard = numericKeyboard,
+        keyboard = numericKeyboard.copy(keyboardType = KeyboardType.Phone),
     ),
     FormFieldSpec(
         RequestFormField.ORGANIZATION, R.string.form_organization,
@@ -295,7 +295,7 @@ private fun RequestFormTextField(
             },
             modifier = Modifier.fillMaxWidth().testTag(spec.inputTag),
             label = { Text(stringResource(spec.label)) },
-            prefix = if (isPhone) {
+            prefix = if (isPhone && editableValue != "+") {
                 { Text("+7", color = FormGraphite) }
             } else {
                 null
@@ -327,7 +327,8 @@ private fun String.asciiDigits(): String = filter { it in '0'..'9' }
 
 private fun formatPhoneInput(input: String): String? {
     val digits = input.asciiDigits()
-    val localNumber = if (input.trimStart().startsWith('+') && digits.isNotEmpty()) {
+    val localNumber = if (input.trimStart().startsWith('+')) {
+        if (digits.isEmpty()) return "+"
         if (!digits.startsWith('7')) return null
         digits.drop(1)
     } else {
