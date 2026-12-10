@@ -11,6 +11,7 @@ package ru.nto.guestmanagement.mobile.ui.list
 // программы, ни на сборку. Участнику-человеку эти элементы добавлять не нужно.
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -21,12 +22,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectableGroup
@@ -34,11 +42,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,8 +55,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -56,6 +70,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -65,6 +80,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.nto.guestmanagement.mobile.R
@@ -74,9 +91,9 @@ import ru.nto.guestmanagement.mobile.data.formatDate
 import ru.nto.guestmanagement.mobile.data.formatInterval
 import ru.nto.guestmanagement.mobile.di.AppContainer
 import ru.nto.guestmanagement.mobile.ui.TestIds
-import ru.nto.guestmanagement.mobile.ui.common.StatusLabel
 import ru.nto.guestmanagement.mobile.ui.common.containerViewModel
 import ru.nto.guestmanagement.mobile.ui.refresh.ResumeEffect
+import ru.nto.guestmanagement.mobile.ui.statusColor
 
 /**
  * Список заявок. Реализовать: фильтры, сортировку (как отдаёт API), пустое состояние, ошибки и «Нет связи»,
@@ -120,10 +137,13 @@ internal data class RequestListUiState(
     val loadFailed: Boolean = false,
 )
 
-private val ListBackground = Color(0xFFF2F7E5)
+private val ListBackground = Color(0xFFEDF0E6)
+private val ListCardSurface = Color(0xFFF6F7EE)
+private val ListCardFooter = Color(0xFFE5EADC)
 private val ListLime = Color(0xFFB8E548)
 private val ListGraphite = Color(0xFF30343F)
 private val ListOutline = ListGraphite.copy(alpha = 0.30f)
+private val ListButtonBorder = BorderStroke(1.dp, Color(0xFF797979))
 
 @Composable
 internal fun RequestListContent(
@@ -133,7 +153,7 @@ internal fun RequestListContent(
     onSelectStatus: ((RequestStatus?) -> Unit)?,
     onRefresh: (() -> Unit)?,
     onLogout: (() -> Unit)?,
-) {
+) = JetBrainsMonoTheme {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -152,11 +172,13 @@ internal fun RequestListContent(
                 color = ListGraphite,
                 style = MaterialTheme.typography.headlineMedium,
             )
-            TextButton(
+            OutlinedButton(
                 onClick = { onLogout?.invoke() },
                 enabled = onLogout != null,
-                modifier = Modifier.testTag(TestIds.REQUESTS_LOGOUT),
-                colors = ButtonDefaults.textButtonColors(contentColor = ListGraphite),
+                modifier = Modifier.heightIn(min = 48.dp).testTag(TestIds.REQUESTS_LOGOUT),
+                shape = RectangleShape,
+                border = ListButtonBorder,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ListGraphite),
             ) {
                 Text(stringResource(R.string.action_logout))
             }
@@ -179,11 +201,7 @@ internal fun RequestListContent(
         }
 
         if (state.isLoading) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = ListGraphite,
-                trackColor = ListOutline,
-            )
+            LoadingStrip()
         }
 
         Box(
@@ -231,25 +249,52 @@ internal fun RequestListContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedButton(
-                onClick = { onRefresh?.invoke() },
-                enabled = onRefresh != null,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(TestIds.REQUESTS_REFRESH),
-                shape = RectangleShape,
-                border = BorderStroke(1.dp, if (onRefresh == null) ListOutline else ListGraphite),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = ListGraphite),
-            ) {
-                Text(stringResource(R.string.action_refresh))
-            }
+            RequestListRefreshButton(onRefresh)
             Button(
                 onClick = onAddRequest,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(TestIds.REQUESTS_ADD),
                 shape = RectangleShape,
-                border = BorderStroke(1.dp, ListGraphite),
                 colors = ButtonDefaults.buttonColors(containerColor = ListLime, contentColor = ListGraphite),
             ) {
                 Text(stringResource(R.string.action_add))
             }
+        }
+    }
+}
+
+@Composable
+private fun RequestListRefreshButton(onRefresh: (() -> Unit)?) {
+    val description = stringResource(R.string.action_refresh)
+    OutlinedButton(
+        onClick = { onRefresh?.invoke() },
+        enabled = onRefresh != null,
+        modifier = Modifier
+            .size(48.dp)
+            .testTag(TestIds.REQUESTS_REFRESH)
+            .semantics { contentDescription = description },
+        shape = RectangleShape,
+        border = ListButtonBorder,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = ListGraphite),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        val color = LocalContentColor.current
+        Canvas(Modifier.size(24.dp)) {
+            val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawArc(
+                color = color,
+                startAngle = 0f,
+                sweepAngle = 320f,
+                useCenter = false,
+                topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
+                size = Size(16.dp.toPx(), 16.dp.toPx()),
+                style = stroke,
+            )
+            val head = Path().apply {
+                moveTo(18.dp.toPx(), 3.dp.toPx())
+                lineTo(18.dp.toPx(), 7.dp.toPx())
+                lineTo(14.dp.toPx(), 7.dp.toPx())
+            }
+            drawPath(head, color, style = stroke)
         }
     }
 }
@@ -291,13 +336,7 @@ private fun RequestFilters(selectedStatus: RequestStatus?, onSelectStatus: ((Req
                     selectedContainerColor = ListLime,
                     disabledSelectedContainerColor = ListLime.copy(alpha = 0.45f),
                 ),
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = onSelectStatus != null,
-                    selected = selected,
-                    borderColor = ListOutline,
-                    selectedBorderColor = ListGraphite,
-                    selectedBorderWidth = 1.dp,
-                ),
+                border = if (selected) null else ListButtonBorder,
             )
         }
     }
@@ -308,6 +347,8 @@ private fun RequestCard(request: RequestSummary, index: Int, onOpen: () -> Unit)
     val currentOnOpen by rememberUpdatedState(onOpen)
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
+    val statusColor = colorResource(request.status.color)
+    val visitStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, letterSpacing = 0.sp)
 
     Column(
         modifier = Modifier
@@ -333,43 +374,71 @@ private fun RequestCard(request: RequestSummary, index: Int, onOpen: () -> Unit)
                 }
             }
             .focusable(interactionSource = interactionSource)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(ListCardSurface)
             .border(if (focused) 2.dp else 1.dp, if (focused) ListGraphite else ListOutline)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(1.dp),
     ) {
-        Text(
-            text = request.fullName,
-            modifier = Modifier.fillMaxWidth().testTag(TestIds.REQUEST_NAME),
-            color = ListGraphite,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.sp,
-                lineHeight = 16.sp,
-                letterSpacing = 0.sp,
-            ),
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = formatDate(request.validFrom),
-                modifier = Modifier.align(Alignment.CenterVertically).testTag(TestIds.REQUEST_DATE),
+                text = request.fullName,
+                modifier = Modifier.weight(1f).testTag(TestIds.REQUEST_NAME),
                 color = ListGraphite,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
+            Canvas(Modifier.size(16.dp)) {
+                val tip = Offset(size.width * 0.65f, size.height * 0.5f)
+                val stroke = 1.5.dp.toPx()
+                drawLine(ListGraphite, Offset(size.width * 0.4f, size.height * 0.25f), tip, stroke)
+                drawLine(ListGraphite, tip, Offset(size.width * 0.4f, size.height * 0.75f), stroke)
+            }
+        }
+        HorizontalDivider(color = ListOutline)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .background(ListCardFooter),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FlowRow(
+                modifier = Modifier.weight(1f).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = formatDate(request.validFrom),
+                    modifier = Modifier.testTag(TestIds.REQUEST_DATE),
+                    color = ListGraphite,
+                    style = visitStyle,
+                )
+                Text(
+                    text = formatInterval(request.validFrom, request.validTo),
+                    modifier = Modifier.testTag(TestIds.REQUEST_TIME),
+                    color = ListGraphite,
+                    style = visitStyle,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
             Text(
-                text = formatInterval(request.validFrom, request.validTo),
-                modifier = Modifier.align(Alignment.CenterVertically).testTag(TestIds.REQUEST_TIME),
-                color = ListGraphite,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            StatusLabel(
-                request.status,
-                TestIds.REQUEST_STATUS,
-                modifier = Modifier.align(Alignment.CenterVertically),
+                text = stringResource(request.status.label),
+                modifier = Modifier
+                    .testTag(TestIds.REQUEST_STATUS)
+                    .statusColor(statusColor)
+                    .widthIn(min = 100.dp, max = 144.dp)
+                    .fillMaxHeight()
+                    .background(statusColor)
+                    .wrapContentHeight(Alignment.CenterVertically)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                color = if (request.status == RequestStatus.PENDING) Color(0xFF202322) else Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
             )
         }
     }
