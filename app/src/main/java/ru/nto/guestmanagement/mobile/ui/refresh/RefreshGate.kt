@@ -28,7 +28,7 @@ class RefreshGate {
         val job = synchronized(lock) {
             if (currentJob?.isCompleted == false) return null
 
-            // Register the job before its block can run, even on an immediate dispatcher.
+            // Ленивый запуск позволяет сохранить Job до выполнения блока.
             scope.launch(start = CoroutineStart.LAZY) { block() }.also { currentJob = it }
         }
         job.start()
@@ -36,9 +36,7 @@ class RefreshGate {
     }
 
     fun cancel() {
-        val job = synchronized(lock) {
-            currentJob.also { currentJob = null }
-        }
+        val job = synchronized(lock) { currentJob }
         job?.cancel()
     }
 }
