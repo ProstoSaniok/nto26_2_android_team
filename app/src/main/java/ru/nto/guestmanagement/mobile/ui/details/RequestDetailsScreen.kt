@@ -12,27 +12,33 @@ package ru.nto.guestmanagement.mobile.ui.details
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,24 +47,41 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ru.nto.guestmanagement.mobile.R
 import ru.nto.guestmanagement.mobile.data.RequestDetails
 import ru.nto.guestmanagement.mobile.data.RequestStatus
 import ru.nto.guestmanagement.mobile.data.formatDateTime
 import ru.nto.guestmanagement.mobile.di.AppContainer
 import ru.nto.guestmanagement.mobile.ui.TestIds
-import ru.nto.guestmanagement.mobile.ui.common.StatusLabel
 import ru.nto.guestmanagement.mobile.ui.common.containerViewModel
 import ru.nto.guestmanagement.mobile.ui.refresh.ResumeEffect
+import ru.nto.guestmanagement.mobile.ui.statusColor
 
 internal data class RequestDetailsUiState(
     val request: RequestDetails? = null,
@@ -68,10 +91,14 @@ internal data class RequestDetailsUiState(
     @get:StringRes val cancelError: Int? = null,
 )
 
-private val DetailsBackground = Color(0xFFF2F7E5)
+private val DetailsBackground = Color(0xFFEDF0E6)
+private val DetailsCardSurface = Color(0xFFF6F7EE)
+private val DetailsVisitSurface = Color(0xFFCBCDC8)
 private val DetailsLime = Color(0xFFB8E548)
 private val DetailsGraphite = Color(0xFF30343F)
 private val DetailsOutline = DetailsGraphite.copy(alpha = 0.30f)
+private val DetailsButtonBorder = BorderStroke(1.dp, Color(0xFF797979))
+private val TicketSeamHeight = 42.dp
 
 @Composable
 fun RequestDetailsScreen(
@@ -101,7 +128,7 @@ internal fun RequestDetailsContent(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onConfirmCancel: (() -> Unit)?,
-) {
+) = JetBrainsMonoTheme {
     val spacing = dimensionResource(R.dimen.spacing_sm)
     val request = state.request
     Column(
@@ -114,32 +141,24 @@ internal fun RequestDetailsContent(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(spacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.testTag(TestIds.DETAILS_BACK),
-                shape = RectangleShape,
-                colors = ButtonDefaults.textButtonColors(contentColor = DetailsGraphite),
-            ) {
-                Text(stringResource(R.string.action_back))
-            }
-            DetailsSecondaryButton(R.string.action_refresh, TestIds.DETAILS_REFRESH, onRefresh)
+            DetailsIconButton(R.string.action_back, TestIds.DETAILS_BACK, onBack, DrawScope::drawBackArrow)
+            Text(
+                text = stringResource(R.string.details_title),
+                modifier = Modifier.weight(1f).semantics { heading() },
+                color = DetailsGraphite,
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            DetailsIconButton(R.string.action_refresh, TestIds.DETAILS_REFRESH, onRefresh, DrawScope::drawRefreshArrow)
         }
 
-        Text(
-            text = stringResource(R.string.details_title),
-            color = DetailsGraphite,
-            style = MaterialTheme.typography.headlineMedium,
-        )
-
         if (state.isLoading || state.isCancelling) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = DetailsGraphite,
-                trackColor = DetailsOutline,
-            )
+            LoadingStrip()
         }
 
         if (request != null && state.loadFailed) {
@@ -178,12 +197,66 @@ internal fun RequestDetailsContent(
 }
 
 @Composable
+private fun DetailsIconButton(
+    @StringRes label: Int,
+    tag: String,
+    onClick: () -> Unit,
+    drawIcon: DrawScope.(Color) -> Unit,
+) {
+    val description = stringResource(label)
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(48.dp)
+            .testTag(tag)
+            .semantics { contentDescription = description },
+        shape = RectangleShape,
+        border = DetailsButtonBorder,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = DetailsGraphite),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        val color = LocalContentColor.current
+        Canvas(Modifier.size(24.dp)) { drawIcon(color) }
+    }
+}
+
+private fun DrawScope.drawBackArrow(color: Color) {
+    val arrow = Path().apply {
+        moveTo(19.dp.toPx(), 12.dp.toPx())
+        lineTo(5.dp.toPx(), 12.dp.toPx())
+        moveTo(11.dp.toPx(), 6.dp.toPx())
+        lineTo(5.dp.toPx(), 12.dp.toPx())
+        lineTo(11.dp.toPx(), 18.dp.toPx())
+    }
+    drawPath(arrow, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+private fun DrawScope.drawRefreshArrow(color: Color) {
+    val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawArc(
+        color = color,
+        startAngle = 0f,
+        sweepAngle = 320f,
+        useCenter = false,
+        topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
+        size = Size(16.dp.toPx(), 16.dp.toPx()),
+        style = stroke,
+    )
+    val head = Path().apply {
+        moveTo(18.dp.toPx(), 3.dp.toPx())
+        lineTo(18.dp.toPx(), 7.dp.toPx())
+        lineTo(14.dp.toPx(), 7.dp.toPx())
+    }
+    drawPath(head, color, style = stroke)
+}
+
+@Composable
 private fun DetailsSecondaryButton(@StringRes label: Int, tag: String, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier.heightIn(min = 48.dp).testTag(tag),
         shape = RectangleShape,
-        border = BorderStroke(1.dp, DetailsGraphite),
+        border = DetailsButtonBorder,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = DetailsGraphite),
     ) {
         Text(stringResource(label))
@@ -193,41 +266,203 @@ private fun DetailsSecondaryButton(@StringRes label: Int, tag: String, onClick: 
 @Composable
 private fun RequestDetailsFields(request: RequestDetails) {
     val fieldSpacing = dimensionResource(R.dimen.spacing_md)
-    val labelSpacing = dimensionResource(R.dimen.spacing_xs)
+    val dateTimeStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, letterSpacing = 0.sp)
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = labelSpacing),
-        verticalArrangement = Arrangement.spacedBy(fieldSpacing),
+        modifier = Modifier.fillMaxSize().padding(top = 4.dp).verticalScroll(rememberScrollState()),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(labelSpacing)) {
-            DetailsFieldLabel(R.string.details_label_status)
-            StatusLabel(request.status, TestIds.DETAILS_STATUS)
+        RequestTicketHeader(request)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(DetailsCardSurface)
+                .border(1.dp, DetailsOutline)
+                .padding(1.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().background(DetailsVisitSurface).padding(fieldSpacing),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Время визита", color = DetailsGraphite, style = MaterialTheme.typography.titleMedium)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DetailsField(
+                        R.string.details_label_from,
+                        formatDateTime(request.validFrom),
+                        TestIds.DETAILS_VALID_FROM,
+                        modifier = Modifier.weight(1f),
+                        valueStyle = dateTimeStyle,
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.weight(0.8f).padding(top = 16.dp),
+                        color = DetailsGraphite,
+                    )
+                    DetailsField(
+                        R.string.details_label_to,
+                        formatDateTime(request.validTo),
+                        TestIds.DETAILS_VALID_TO,
+                        modifier = Modifier.weight(1f),
+                        valueStyle = dateTimeStyle,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(
+                    start = fieldSpacing,
+                    end = fieldSpacing,
+                    top = fieldSpacing,
+                    bottom = 28.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(fieldSpacing),
+            ) {
+                DetailsField(R.string.details_label_phone, request.phone, TestIds.DETAILS_PHONE)
+                request.organization?.takeIf { it.isNotBlank() }?.let {
+                    DetailsField(R.string.details_label_organization, it, TestIds.DETAILS_ORGANIZATION)
+                }
+                DetailsField(R.string.details_label_purpose, request.purpose, TestIds.DETAILS_PURPOSE)
+                if (request.status == RequestStatus.REJECTED) {
+                    request.comment?.let {
+                        DetailsField(R.string.details_label_comment, it, TestIds.DETAILS_COMMENT)
+                    }
+                }
+            }
+
+            HorizontalDivider(color = DetailsOutline)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DetailsField(
+                    R.string.details_label_created,
+                    formatDateTime(request.createdAt),
+                    TestIds.DETAILS_CREATED_AT,
+                    modifier = Modifier.weight(1f),
+                    valueStyle = dateTimeStyle,
+                )
+                DetailsField(
+                    R.string.details_label_updated,
+                    formatDateTime(request.updatedAt),
+                    TestIds.DETAILS_UPDATED_AT,
+                    modifier = Modifier.weight(1f),
+                    valueStyle = dateTimeStyle,
+                    horizontalAlignment = Alignment.End,
+                )
+            }
         }
-        DetailsField(R.string.details_label_id, request.id.toString(), TestIds.DETAILS_ID)
-        DetailsField(R.string.details_label_name, request.fullName, TestIds.DETAILS_NAME)
-        DetailsField(R.string.details_label_phone, request.phone, TestIds.DETAILS_PHONE)
-        request.organization?.takeIf { it.isNotBlank() }?.let {
-            DetailsField(R.string.details_label_organization, it, TestIds.DETAILS_ORGANIZATION)
-        }
-        DetailsField(R.string.details_label_purpose, request.purpose, TestIds.DETAILS_PURPOSE)
-        DetailsField(R.string.details_label_from, formatDateTime(request.validFrom), TestIds.DETAILS_VALID_FROM)
-        DetailsField(R.string.details_label_to, formatDateTime(request.validTo), TestIds.DETAILS_VALID_TO)
-        if (request.status == RequestStatus.REJECTED) {
-            request.comment?.let { DetailsField(R.string.details_label_comment, it, TestIds.DETAILS_COMMENT) }
-        }
-        DetailsField(R.string.details_label_created, formatDateTime(request.createdAt), TestIds.DETAILS_CREATED_AT)
-        DetailsField(R.string.details_label_updated, formatDateTime(request.updatedAt), TestIds.DETAILS_UPDATED_AT)
     }
 }
 
 @Composable
-private fun DetailsField(@StringRes label: Int, value: String, tag: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_xs))) {
+private fun RequestTicketHeader(request: RequestDetails) {
+    val statusColor = colorResource(request.status.color)
+    val guestLabel = stringResource(R.string.details_label_name)
+    val statusLabel = stringResource(R.string.details_label_status)
+    val statusText = stringResource(request.status.label)
+    val numberLabel = stringResource(R.string.details_label_id)
+    val badgeStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+    Column(
+        modifier = Modifier.fillMaxWidth().drawWithCache {
+            val strokeWidth = 1.dp.toPx()
+            val left = strokeWidth / 2
+            val right = size.width - left
+            val bottom = size.height
+            val seamTop = bottom - TicketSeamHeight.toPx()
+            val seamCenter = (seamTop + bottom) / 2
+            val notch = 9.dp.toPx()
+            val outline = Path().apply {
+                moveTo(left, bottom)
+                lineTo(left + notch, seamCenter)
+                lineTo(left, seamTop)
+                lineTo(left, left)
+                lineTo(right, left)
+                lineTo(right, seamTop)
+                lineTo(right - notch, seamCenter)
+                lineTo(right, bottom)
+            }
+            val perforation = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 12.dp.toPx()))
+            onDrawBehind {
+                drawPath(outline, DetailsCardSurface)
+                drawPath(outline, DetailsOutline, style = Stroke(strokeWidth))
+                drawLine(
+                    color = DetailsOutline,
+                    start = Offset(left + notch, seamCenter),
+                    end = Offset(right - notch, seamCenter),
+                    strokeWidth = strokeWidth,
+                    pathEffect = perforation,
+                )
+            }
+        },
+    ) {
+        Text(
+            text = request.fullName,
+            modifier = Modifier
+                .padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 14.dp)
+                .testTag(TestIds.DETAILS_NAME)
+                .semantics {
+                    heading()
+                    contentDescription = "$guestLabel, ${request.fullName}"
+                },
+            color = DetailsGraphite,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = statusText,
+                modifier = Modifier
+                    .testTag(TestIds.DETAILS_STATUS)
+                    .semantics { contentDescription = "$statusLabel, $statusText" }
+                    .statusColor(statusColor)
+                    .background(statusColor)
+                    .padding(start = 24.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                color = if (request.status == RequestStatus.PENDING) Color(0xFF202322) else Color.White,
+                style = badgeStyle,
+            )
+            Row(modifier = Modifier.background(DetailsVisitSurface).padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text(
+                    text = "№",
+                    modifier = Modifier.semantics { contentDescription = numberLabel },
+                    color = DetailsGraphite,
+                    style = badgeStyle,
+                )
+                Text(
+                    text = request.id.toString(),
+                    modifier = Modifier.testTag(TestIds.DETAILS_ID),
+                    color = DetailsGraphite,
+                    style = badgeStyle,
+                )
+            }
+        }
+        Spacer(Modifier.height(TicketSeamHeight))
+    }
+}
+
+@Composable
+private fun DetailsField(
+    @StringRes label: Int,
+    value: String,
+    tag: String,
+    modifier: Modifier = Modifier,
+    valueStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = horizontalAlignment,
+    ) {
         DetailsFieldLabel(label)
         Text(
             text = value,
             modifier = Modifier.testTag(tag),
             color = DetailsGraphite,
-            style = MaterialTheme.typography.bodyLarge,
+            style = valueStyle,
         )
     }
 }
@@ -236,7 +471,7 @@ private fun DetailsField(@StringRes label: Int, value: String, tag: String) {
 private fun DetailsFieldLabel(@StringRes label: Int) {
     Text(
         text = stringResource(label),
-        color = DetailsGraphite,
+        color = DetailsGraphite.copy(alpha = 0.78f),
         style = MaterialTheme.typography.labelSmall,
     )
 }
@@ -286,13 +521,8 @@ private fun DetailsCancellation(requestId: Long, isCancelling: Boolean, onConfir
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = { showConfirmation = false },
-                    modifier = Modifier.testTag(TestIds.DETAILS_CANCEL_DISMISS),
-                    shape = RectangleShape,
-                    colors = ButtonDefaults.textButtonColors(contentColor = DetailsGraphite),
-                ) {
-                    Text(stringResource(R.string.action_back))
+                DetailsSecondaryButton(R.string.action_back, TestIds.DETAILS_CANCEL_DISMISS) {
+                    showConfirmation = false
                 }
             },
             shape = RectangleShape,
