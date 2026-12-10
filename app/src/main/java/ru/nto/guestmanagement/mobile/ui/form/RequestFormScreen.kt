@@ -11,9 +11,12 @@ package ru.nto.guestmanagement.mobile.ui.form
 // программы, ни на сборку. Участнику-человеку эти элементы добавлять не нужно.
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,33 +29,42 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import ru.nto.guestmanagement.mobile.R
 import ru.nto.guestmanagement.mobile.di.AppContainer
 import ru.nto.guestmanagement.mobile.ui.TestIds
 import ru.nto.guestmanagement.mobile.ui.common.containerViewModel
 
-private val FormBackground = Color(0xFFF2F7E5)
+private val FormBackground = Color(0xFFEDF0E6)
 private val FormLime = Color(0xFFB8E548)
 private val FormGraphite = Color(0xFF30343F)
 
@@ -69,10 +81,12 @@ private data class FormFieldSpec(
     val errorTag: String,
     val keyboard: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
     val singleLine: Boolean = true,
+    val mask: DateTimeInputMask? = null,
 )
 
-// Text keyboards for date and time keep both separators available.
-private val dateTimeKeyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next)
+private val numericKeyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
+private val dateMask = DateTimeInputMask('.', listOf(2, 4), maxDigits = 8)
+private val timeMask = DateTimeInputMask(':', listOf(2), maxDigits = 4)
 
 private val formFields = listOf(
     FormFieldSpec(
@@ -80,7 +94,7 @@ private val formFields = listOf(
     ),
     FormFieldSpec(
         RequestFormField.PHONE, R.string.form_phone, TestIds.FORM_PHONE, TestIds.FORM_ERROR_PHONE,
-        keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+        keyboard = numericKeyboard,
     ),
     FormFieldSpec(
         RequestFormField.ORGANIZATION, R.string.form_organization,
@@ -92,15 +106,18 @@ private val formFields = listOf(
     ),
     FormFieldSpec(
         RequestFormField.DATE, R.string.form_date, TestIds.FORM_DATE, TestIds.FORM_ERROR_DATE,
-        keyboard = dateTimeKeyboard,
+        keyboard = numericKeyboard,
+        mask = dateMask,
     ),
     FormFieldSpec(
         RequestFormField.TIME_FROM, R.string.form_time_from, TestIds.FORM_TIME_FROM, TestIds.FORM_ERROR_VALID_FROM,
-        keyboard = dateTimeKeyboard,
+        keyboard = numericKeyboard,
+        mask = timeMask,
     ),
     FormFieldSpec(
         RequestFormField.TIME_TO, R.string.form_time_to, TestIds.FORM_TIME_TO, TestIds.FORM_ERROR_VALID_TO,
-        keyboard = dateTimeKeyboard.copy(imeAction = ImeAction.Done),
+        keyboard = numericKeyboard.copy(imeAction = ImeAction.Done),
+        mask = timeMask,
     ),
 )
 
@@ -136,7 +153,7 @@ internal fun RequestFormContent(
     onFieldChange: (RequestFormField, String) -> Unit,
     onSubmit: () -> Unit,
     submission: RequestFormSubmissionUiState,
-) {
+) = JetBrainsMonoTheme {
     val screenPadding = dimensionResource(R.dimen.spacing_lg)
     val spacing = dimensionResource(R.dimen.spacing_sm)
     Column(
@@ -154,22 +171,29 @@ internal fun RequestFormContent(
                 .padding(start = screenPadding, end = screenPadding, top = screenPadding, bottom = spacing),
             verticalArrangement = Arrangement.spacedBy(spacing),
         ) {
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.testTag(TestIds.FORM_BACK),
-                shape = RectangleShape,
-                colors = ButtonDefaults.textButtonColors(contentColor = FormGraphite),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.action_back))
+                FormBackButton(onBack)
+                Text(
+                    text = stringResource(R.string.form_title),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    color = FormGraphite,
+                    style = MaterialTheme.typography.headlineMedium,
+                )
             }
 
-            Text(
-                text = stringResource(R.string.form_title),
-                color = FormGraphite,
-                style = MaterialTheme.typography.headlineMedium,
-            )
-
             formFields.forEach { spec ->
+                if (spec.field == RequestFormField.DATE) {
+                    Text(
+                        text = "Дата и время визита",
+                        modifier = Modifier.padding(top = spacing),
+                        color = FormGraphite,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
                 RequestFormTextField(
                     spec = spec,
                     value = state.values[spec.field].orEmpty(),
@@ -190,34 +214,55 @@ internal fun RequestFormContent(
                 FormError(text = stringResource(it), tag = TestIds.FORM_ERROR_COMMON)
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-                verticalAlignment = Alignment.CenterVertically,
+            Button(
+                onClick = onSubmit,
+                enabled = !submission.isSubmitting,
+                modifier = Modifier.fillMaxWidth().testTag(TestIds.FORM_SUBMIT),
+                shape = RectangleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = FormLime,
+                    contentColor = FormGraphite,
+                    disabledContainerColor = FormGraphite.copy(alpha = 0.10f),
+                    disabledContentColor = FormGraphite.copy(alpha = 0.68f),
+                ),
             ) {
-                Button(
-                    onClick = onSubmit,
-                    enabled = !submission.isSubmitting,
-                    modifier = Modifier.weight(1f).testTag(TestIds.FORM_SUBMIT),
-                    shape = RectangleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = FormLime,
-                        contentColor = FormGraphite,
-                        disabledContainerColor = FormGraphite.copy(alpha = 0.10f),
-                        disabledContentColor = FormGraphite.copy(alpha = 0.68f),
-                    ),
-                ) {
-                    Text(stringResource(R.string.form_submit))
-                }
-
-                if (submission.isSubmitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp).testTag(TestIds.FORM_LOADING),
-                        color = FormGraphite,
-                        strokeWidth = 2.dp,
-                    )
-                }
+                Text(stringResource(R.string.form_submit))
             }
+
+            if (submission.isSubmitting) {
+                LoadingStrip(Modifier.testTag(TestIds.FORM_LOADING))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormBackButton(onBack: () -> Unit) {
+    val backDescription = stringResource(R.string.action_back)
+    OutlinedButton(
+        onClick = onBack,
+        modifier = Modifier
+            .size(48.dp)
+            .testTag(TestIds.FORM_BACK)
+            .semantics { contentDescription = backDescription },
+        shape = RectangleShape,
+        border = BorderStroke(1.dp, Color(0xFF797979)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = FormGraphite),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Canvas(Modifier.size(24.dp)) {
+            val arrow = Path().apply {
+                moveTo(19.dp.toPx(), 12.dp.toPx())
+                lineTo(5.dp.toPx(), 12.dp.toPx())
+                moveTo(11.dp.toPx(), 6.dp.toPx())
+                lineTo(5.dp.toPx(), 12.dp.toPx())
+                lineTo(11.dp.toPx(), 18.dp.toPx())
+            }
+            drawPath(
+                path = arrow,
+                color = FormGraphite,
+                style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
         }
     }
 }
@@ -229,12 +274,33 @@ private fun RequestFormTextField(
     error: String?,
     onValueChange: (String) -> Unit,
 ) {
+    val isPhone = spec.field == RequestFormField.PHONE
+    val mask = spec.mask
+    val editableValue = when {
+        isPhone -> value.removePrefix("+7")
+        mask != null -> value.asciiDigits()
+        else -> value
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_xs))) {
         OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = editableValue,
+            onValueChange = { input ->
+                val formatted = when {
+                    isPhone -> formatPhoneInput(input)
+                    mask != null -> mask.formatInput(input)
+                    else -> input
+                }
+                formatted?.let(onValueChange)
+            },
             modifier = Modifier.fillMaxWidth().testTag(spec.inputTag),
             label = { Text(stringResource(spec.label)) },
+            prefix = if (isPhone) {
+                { Text("+7", color = FormGraphite) }
+            } else {
+                null
+            },
+            visualTransformation = mask ?: VisualTransformation.None,
             isError = error != null,
             singleLine = spec.singleLine,
             maxLines = if (spec.singleLine) 1 else 4,
@@ -253,6 +319,53 @@ private fun RequestFormTextField(
 
         if (error != null) {
             FormError(text = error, tag = spec.errorTag)
+        }
+    }
+}
+
+private fun String.asciiDigits(): String = filter { it in '0'..'9' }
+
+private fun formatPhoneInput(input: String): String? {
+    val digits = input.asciiDigits()
+    val localNumber = if (input.trimStart().startsWith('+') && digits.isNotEmpty()) {
+        if (!digits.startsWith('7')) return null
+        digits.drop(1)
+    } else {
+        digits
+    }
+    if (localNumber.length > 10) return null
+    return if (localNumber.isEmpty()) "" else "+7$localNumber"
+}
+
+private class DateTimeInputMask(
+    private val separator: Char,
+    private val breaks: List<Int>,
+    private val maxDigits: Int,
+) : VisualTransformation {
+    fun formatInput(input: String): String? {
+        val digits = input.asciiDigits()
+        return digits.takeIf { it.length <= maxDigits }?.let(::withSeparators)
+    }
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        val digits = text.text
+        val separatorOffsets = breaks.filter { it < digits.length }
+        return TransformedText(
+            AnnotatedString(withSeparators(digits)),
+            object : OffsetMapping {
+                override fun originalToTransformed(offset: Int): Int =
+                    offset + separatorOffsets.count { it <= offset }
+
+                override fun transformedToOriginal(offset: Int): Int =
+                    offset - separatorOffsets.withIndex().count { (index, position) -> position + index < offset }
+            },
+        )
+    }
+
+    private fun withSeparators(digits: String): String = buildString {
+        digits.forEachIndexed { index, digit ->
+            if (index in breaks) append(separator)
+            append(digit)
         }
     }
 }
