@@ -97,7 +97,7 @@ internal class RequestFormViewModel(private val timeProvider: TimeProvider) : Vi
         val values = state.values
         val body = CreateRequestBody(
             fullName = values.normalized(RequestFormField.FULL_NAME),
-            phone = values.normalized(RequestFormField.PHONE),
+            phone = values.normalizedPhone(),
             organization = values.normalized(RequestFormField.ORGANIZATION).ifEmpty { null },
             purpose = values.normalized(RequestFormField.PURPOSE),
             validFrom = validFrom.toApi(),
@@ -167,7 +167,7 @@ internal class RequestFormViewModel(private val timeProvider: TimeProvider) : Vi
             if (codePointLength(RequestFormField.FULL_NAME) !in 5..150) {
                 put(RequestFormField.FULL_NAME, R.string.form_error_full_name)
             }
-            if (!phonePattern.matches(value(RequestFormField.PHONE))) {
+            if (!phonePattern.matches(values.normalizedPhone())) {
                 put(RequestFormField.PHONE, R.string.form_error_phone)
             }
             if (codePointLength(RequestFormField.ORGANIZATION) > 150) {
@@ -195,6 +195,11 @@ internal class RequestFormViewModel(private val timeProvider: TimeProvider) : Vi
 }
 
 private fun Map<RequestFormField, String>.normalized(field: RequestFormField) = get(field).orEmpty().trim()
+
+private fun Map<RequestFormField, String>.normalizedPhone(): String {
+    val phone = normalized(RequestFormField.PHONE)
+    return if (phone.startsWith('+')) phone else "+7$phone"
+}
 
 private inline fun <T> parseField(parse: () -> T): T? = try {
     parse()
