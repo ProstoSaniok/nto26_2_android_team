@@ -276,26 +276,18 @@ private fun RequestFormTextField(
 ) {
     val isPhone = spec.field == RequestFormField.PHONE
     val mask = spec.mask
-    val editableValue = when {
-        isPhone -> value.removePrefix("+7")
-        mask != null -> value.asciiDigits()
-        else -> value
-    }
+    val editableValue = if (mask != null) value.asciiDigits() else value
 
     Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_xs))) {
         OutlinedTextField(
             value = editableValue,
             onValueChange = { input ->
-                val formatted = when {
-                    isPhone -> formatPhoneInput(input)
-                    mask != null -> mask.formatInput(input)
-                    else -> input
-                }
+                val formatted = if (mask != null) mask.formatInput(input) else input
                 formatted?.let(onValueChange)
             },
             modifier = Modifier.fillMaxWidth().testTag(spec.inputTag),
             label = { Text(stringResource(spec.label)) },
-            prefix = if (isPhone && editableValue != "+") {
+            prefix = if (isPhone && !editableValue.trimStart().startsWith('+')) {
                 { Text("+7", color = FormGraphite) }
             } else {
                 null
@@ -324,19 +316,6 @@ private fun RequestFormTextField(
 }
 
 private fun String.asciiDigits(): String = filter { it in '0'..'9' }
-
-private fun formatPhoneInput(input: String): String? {
-    val digits = input.asciiDigits()
-    val localNumber = if (input.trimStart().startsWith('+')) {
-        if (digits.isEmpty()) return "+"
-        if (!digits.startsWith('7')) return null
-        digits.drop(1)
-    } else {
-        digits
-    }
-    if (localNumber.length > 10) return null
-    return if (localNumber.isEmpty()) "" else "+7$localNumber"
-}
 
 private class DateTimeInputMask(
     private val separator: Char,
